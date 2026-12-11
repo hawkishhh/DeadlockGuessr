@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Guessr – tagging tool</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px}
+.tools input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:0 12px 12px}
+.list button{display:block;padding:0;height:auto;min-height:0;text-align:left;overflow:hidden;width:100%}
+.list button.on{outline:3px solid var(--brass)}
+.list img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.list span{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;font-size:12px;font-weight:400;color:var(--dim)}
+.list span b{white-space:nowrap}
+.ok{color:#7fd18b}.no{color:#ff8a7a}
+textarea{width:100%;min-height:120px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:13px/1.4 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<header><h1>Tagging tool</h1><a href="./">Back to game</a></header>
+<main style="display:grid;gap:16px">
+  <div class="card">
+    <div class="tools">
+      <label class="btn go" for="imgs">Choose screenshots</label><input id="imgs" type="file" accept="image/*" multiple>
+      <label class="btn" for="json">Load existing shots.json</label><input id="json" type="file" accept=".json,application/json">
+      <p class="note">Tags are kept in this browser until you export. Use the same file names you'll put in the <code>shots/</code> folder.</p>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="card"><div class="shot" id="shot"><div class="msg">Choose screenshots to start.</div></div></div>
+    <div class="card">
+      <div id="map"></div>
+      <div class="bar"><p id="hint">Tap the true location. Pinch or scroll to zoom.</p>
+        <span><button id="clear">Clear tag</button> <button id="next" class="go">Next untagged</button></span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="bar"><h2 style="font-size:20px">Screenshots <span class="note" id="count"></span></h2></div>
+    <div class="list" id="list"></div>
+  </div>
+
+  <div class="card">
+    <div class="bar"><h2 style="font-size:20px">Export</h2>
+      <span><button id="dl" class="go">Download shots.json</button> <button id="cp">Copy</button></span></div>
+    <div style="padding:0 12px 12px"><textarea id="out" readonly></textarea>
+    <p class="note" id="warn"></p></div>
+  </div>
+</main>
+<script src="map.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'dlg-tags-v1';
+let tags = {}; try { tags = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) {}
+let files = [], cur = -1; // files: [{name,url}]
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(tags)); } catch (_) {} };
+const map = createMap($('map'), { onTap(p) {
+  if (cur < 0) return;
+  tags[files[cur].name] = { x: +p.x.toFixed(4), y: +p.y.toFixed(4) };
+  save(); show(); renderList(); renderOut();
+}});
+
+function show() {
+  if (cur < 0) return;
+  const f = files[cur], t = tags[f.name];
+  const img = document.createElement('img'); img.src = f.url; img.alt = f.name;
+  if ($('shot').firstChild?.src !== f.url) $('shot').replaceChildren(img);
+  map.set(t ? [{ ...t, c: '#d9a441' }] : []);
+  $('hint').textContent = f.name + (t ? ' — tagged. Tap again to move it.' : ' — tap the true location.');
+}
+function select(i) { cur = i; map.reset(); show(); renderList(); }
+function renderList() {
+  const done = files.filter(f => tags[f.name]).length;
+  $('count').textContent = files.length ? '(' + done + ' of ' + files.length + ' tagged)' : '';
+  $('list').replaceChildren(...files.map((f, i) => {
+    const b = document.createElement('button'); b.type = 'button'; if (i === cur) b.className = 'on';
+    const im = document.createElement('img'); im.src = f.url; im.alt = ''; im.loading = 'lazy';
+    const sp = document.createElement('span'); const nm = document.createElement('i'); nm.textContent = f.name; nm.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal';
+    const st = document.createElement('b'); st.className = tags[f.name] ? 'ok' : 'no'; st.textContent = tags[f.name] ? 'tagged' : 'untagged';
+    sp.append(nm, st); b.append(im, sp); b.onclick = () => select(i); return b;
+  }));
+}
+function exportList() {
+  const names = files.length ? files.map(f => f.name) : Object.keys(tags);
+  return names.filter(n => tags[n]).map(n => ({ src: 'shots/' + n, x: tags[n].x, y: tags[n].y }));
+}
+function renderOut() {
+  const list = exportList();
+  $('out').value = JSON.stringify(list, null, 1);
+  const bad = list.filter(s => /[^A-Za-z0-9._-]/.test(s.src.slice(6))).length;
+  const untagged = files.filter(f => !tags[f.name]).length;
+  $('warn').textContent = [list.length + ' screenshot' + (list.length === 1 ? '' : 's') + ' in the export.',
+    untagged ? untagged + ' chosen screenshot' + (untagged === 1 ? ' is' : 's are') + ' untagged and left out.' : '',
+    bad ? bad + ' file name' + (bad === 1 ? ' has' : 's have') + ' spaces or symbols; they work, but plain names are safer.' : ''].filter(Boolean).join(' ');
+}
+
+$('imgs').addEventListener('change', e => {
+  for (const f of e.target.files) {
+    if (files.some(x => x.name === f.name)) continue;
+    files.push({ name: f.name, url: URL.createObjectURL(f) });
+  }
+  e.target.value = '';
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (cur < 0 && files.length) { const i = files.findIndex(f => !tags[f.name]); select(i < 0 ? 0 : i); }
+  renderList(); renderOut();
+});
+$('json').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const list = JSON.parse(await f.text());
+    for (const s of list) if (s && typeof s.src === 'string' && isFinite(s.x) && isFinite(s.y))
+      tags[s.src.replace(/^.*\//, '')] = { x: +s.x, y: +s.y };
+    save(); show(); renderList(); renderOut();
+    $('warn').textContent = 'Loaded ' + list.length + ' tags. ' + $('warn').textContent;
+  } catch (_) { $('warn').textContent = 'That file isn’t valid shots.json.'; }
+});
+$('clear').addEventListener('click', () => { if (cur < 0) return; delete tags[files[cur].name]; save(); show(); renderList(); renderOut(); });
+$('next').addEventListener('click', () => {
+  if (!files.length) return;
+  for (let k = 1; k <= files.length; k++) { const i = (cur + k) % files.length; if (!tags[files[i].name]) return select(i); }
+  $('hint').textContent = 'Everything is tagged. Download shots.json below.';
+});
+$('dl').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(exportList(), null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'shots.json';
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$('cp').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('out').value); $('cp').textContent = 'Copied'; }
+  catch (_) { $('out').select(); try { document.execCommand('copy'); $('cp').textContent = 'Copied'; } catch (__) {} }
+});
+renderOut();
+}
+</script>
+</body>
+</html>

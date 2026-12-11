@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Guessr</title>
+<meta name="description" content="Guess where on the Deadlock map each screenshot was taken.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Deadlock Guessr</h1>
+  <div class="hud"><span>Round <b id="rnd">–</b></span><span>Score <b id="tot">0</b></span></div>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <div class="card"><div class="shot" id="shot"><div class="msg">Loading…</div></div></div>
+    <div class="card">
+      <div id="map"></div>
+      <div class="bar"><p id="hint">Tap the map where you think this was taken. Pinch or scroll to zoom.</p>
+        <span id="res" class="result hide"></span>
+        <button id="go" class="go" disabled>Guess</button></div>
+    </div>
+  </div>
+  <div class="card final hide" id="final">
+    <h2>Final score</h2>
+    <div class="big" id="fScore">0</div>
+    <p class="note" id="fOf"></p>
+    <div class="rows" id="fRows"></div>
+    <div class="share" id="shareText"></div>
+    <div class="acts"><button id="copy">Copy result</button><button class="go" id="again">Play again</button></div>
+  </div>
+</main>
+<script src="map.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const ROUNDS = 5;
+let shots = [], game = null, guess = null, locked = false;
+const map = createMap($('map'), { onTap(p) {
+  if (!game || locked) return;
+  guess = p; map.set([{ ...p, c: '#5b8dff' }]); $('go').disabled = false;
+}});
+const score = d => d < 0.012 ? 5000 : Math.round(5000 * Math.exp(-d / 0.12));
+const square = p => p >= 4000 ? '🟩' : p >= 2000 ? '🟨' : p >= 500 ? '🟧' : '🟥';
+
+function newGame() {
+  $('final').classList.add('hide'); $('stage').classList.remove('hide');
+  map.set([]); map.reset();
+  if (!shots.length) {
+    game = null;
+    $('shot').innerHTML = '<div class="msg">No screenshots yet.</div>';
+    return;
+  }
+  const pool = [...shots].sort(() => Math.random() - .5).slice(0, Math.min(ROUNDS, shots.length));
+  game = { pool, i: 0, total: 0, log: [] };
+  showRound();
+}
+function showRound() {
+  const s = game.pool[game.i]; guess = null; locked = false;
+  $('rnd').textContent = (game.i + 1) + '/' + game.pool.length;
+  $('tot').textContent = game.total.toLocaleString();
+  const img = document.createElement('img');
+  img.src = encodeURI(s.src); img.alt = 'Where was this taken?';
+  $('shot').replaceChildren(img);
+  map.set([]); map.reset();
+  $('go').textContent = 'Guess'; $('go').disabled = true;
+  $('res').classList.add('hide'); $('hint').classList.remove('hide');
+  const nxt = game.pool[game.i + 1]; if (nxt) new Image().src = encodeURI(nxt.src);
+}
+$('go').addEventListener('click', () => {
+  if (!game) return;
+  if (locked) { game.i++; game.i < game.pool.length ? showRound() : finish(); return; }
+  if (!guess) return;
+  const s = game.pool[game.i], d = Math.hypot(guess.x - s.x, guess.y - s.y), p = score(d);
+  game.total += p; game.log.push(p); locked = true;
+  map.reset();
+  map.set([{ ...guess, c: '#5b8dff' }, { x: s.x, y: s.y, c: '#d9a441' }], [guess.x, guess.y, s.x, s.y]);
+  $('hint').classList.add('hide'); $('res').classList.remove('hide');
+  $('res').textContent = '+' + p.toLocaleString();
+  $('tot').textContent = game.total.toLocaleString();
+  $('go').textContent = game.i + 1 < game.pool.length ? 'Next round' : 'See results';
+});
+function finish() {
+  $('stage').classList.add('hide'); $('final').classList.remove('hide');
+  const max = game.pool.length * 5000;
+  $('fScore').textContent = game.total.toLocaleString();
+  $('fOf').textContent = 'out of ' + max.toLocaleString();
+  $('fRows').innerHTML = game.log.map((p, i) => '<div><span>Round ' + (i + 1) + '</span><b>' + p.toLocaleString() + '</b></div>').join('');
+  const url = location.href.split('#')[0].split('?')[0];
+  $('shareText').textContent = 'Deadlock Guessr ' + game.total.toLocaleString() + ' / ' + max.toLocaleString() + '\n' +
+    game.log.map(square).join('') + '\n' + url;
+  $('copy').textContent = 'Copy result';
+}
+$('copy').addEventListener('click', async () => {
+  const t = $('shareText').textContent;
+  try { await navigator.clipboard.writeText(t); }
+  catch (_) { const r = document.createRange(); r.selectNodeContents($('shareText')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); try { document.execCommand('copy'); } catch (__) {} }
+  $('copy').textContent = 'Copied';
+});
+$('again').addEventListener('click', newGame);
+$('shot').addEventListener('click', e => {
+  const im = e.target.closest('img'); if (!im) return;
+  const z = document.createElement('div'); z.className = 'zoom';
+  const big = document.createElement('img'); big.src = im.src; big.alt = '';
+  z.append(big); z.onclick = () => z.remove(); document.body.append(z);
+});
+
+fetch('shots.json', { cache: 'no-cache' })
+  .then(r => r.ok ? r.json() : [])
+  .then(list => { shots = (Array.isArray(list) ? list : []).filter(s => s && typeof s.src === 'string' && isFinite(s.x) && isFinite(s.y)); newGame(); })
+  .catch(() => { $('shot').innerHTML = '<div class="msg">Couldn’t load shots.json.</div>'; });
+}
+</script>
+</body>
+</html>
